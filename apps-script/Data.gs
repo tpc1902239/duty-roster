@@ -196,7 +196,7 @@ function getMonth(token, y, m) {
   if (!SpreadsheetApp.getActive().getSheetByName(name)) return { exists: false, people: [], days: [], version: version_(name) };
   const mo = month_(y, m);
   return {
-    exists: true, version: version_(name),
+    exists: true, version: version_(name), onCodes: onCodes_(),
     people: mo.people.map(p => ({ num: p.num, name: p.name })),
     days: Object.keys(mo.days).map(Number).sort((a, b) => a - b)
       .map(d => ({ d, weekday: mo.days[d].weekday, codes: mo.days[d].codes, away: mo.days[d].away })),
