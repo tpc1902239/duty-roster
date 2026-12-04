@@ -1,5 +1,5 @@
 /**
- * 智能勤務表：資料庫與日曆的後台（Google Apps Script）。
+ * 霧峰分隊勤務編排系統：資料庫與日曆的後台（Google Apps Script）。
  * 放在勤務表專用的系統 Google 帳號裡、綁定「勤務表資料庫」試算表；分隊日曆以唯讀方式分享給它。
  */
 
@@ -11,7 +11,7 @@ function doGet() {
   const t = HtmlService.createTemplateFromFile('Index');
   t.appUrl = APP_URL;
   return t.evaluate()
-    .setTitle('智能勤務表')
+    .setTitle('霧峰分隊勤務編排系統')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 

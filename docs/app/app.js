@@ -1,4 +1,4 @@
-// 智能勤務表：在 Apps Script 網頁裡執行的主程式（由 Index.html 從 GitHub Pages 載入）。
+// 霧峰分隊勤務編排系統：在 Apps Script 網頁裡執行的主程式（由 Index.html 從 GitHub Pages 載入）。
 // 後台函式用 window.api('函式名', ...參數) 呼叫，回傳 Promise。
 (() => {
   const app = document.getElementById('app');
@@ -29,7 +29,7 @@
 
   function loginForm(setup) {
     app.innerHTML = `<div class="card narrow">
-      <h1>智能勤務表</h1>
+      <h1>霧峰分隊勤務編排系統</h1>
       <div class="muted">${setup ? '第一次使用：請建立管理員帳號。' : '請登入。'}</div>
       <label class="f">帳號<input id="u" autocomplete="username"></label>
       ${setup ? '<label class="f">姓名<input id="n"></label>' : ''}
@@ -79,7 +79,7 @@
     window.onbeforeunload = null;
     const pages = PAGES.filter(visible);
     if (!pages.some(p => p.id === id)) id = (pages.find(p => p.id === 'month') || pages[0]).id;
-    app.innerHTML = `<header><span class="brand">智能勤務表</span><nav>${
+    app.innerHTML = `<header><span class="brand">霧峰分隊勤務編排系統</span><nav>${
       pages.map(p => `<a data-p="${p.id}" class="${p.id === id ? 'on' : ''}">${p.name}</a>`).join('')
     }<a data-p="logout">登出</a></nav><span class="who">${esc(me.name)}${isAdmin() ? '（管理員）' : ''}</span></header><main id="main"></main>`;
     app.querySelectorAll('nav a').forEach(a => { a.onclick = () => (a.dataset.p === 'logout' ? logout() : route(a.dataset.p)); });
