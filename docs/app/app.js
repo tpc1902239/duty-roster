@@ -1,4 +1,4 @@
-// 智能勤務表：在 Apps Script 網頁裡執行的主程式（由 Index.html 從 GitHub Pages 載入）。
+// 霧峰分隊勤務編排系統：在 Apps Script 網頁裡執行的主程式（由 Index.html 從 GitHub Pages 載入）。
 // 後台函式用 window.api('函式名', ...參數) 呼叫，回傳 Promise。
 (() => {
   const app = document.getElementById('app');
@@ -29,7 +29,7 @@
 
   function loginForm(setup) {
     app.innerHTML = `<div class="card narrow">
-      <h1>智能勤務表</h1>
+      <h1>霧峰分隊勤務編排系統</h1>
       <div class="muted">${setup ? '第一次使用：請建立管理員帳號。' : '請登入。'}</div>
       <label class="f">帳號<input id="u" autocomplete="username"></label>
       ${setup ? '<label class="f">姓名<input id="n"></label>' : ''}
@@ -79,7 +79,7 @@
     window.onbeforeunload = null;
     const pages = PAGES.filter(visible);
     if (!pages.some(p => p.id === id)) id = (pages.find(p => p.id === 'month') || pages[0]).id;
-    app.innerHTML = `<header><span class="brand">智能勤務表</span><nav>${
+    app.innerHTML = `<header><span class="brand">霧峰分隊勤務編排系統</span><nav>${
       pages.map(p => `<a data-p="${p.id}" class="${p.id === id ? 'on' : ''}">${p.name}</a>`).join('')
     }<a data-p="logout">登出</a></nav><span class="who">${esc(me.name)}${isAdmin() ? '（管理員）' : ''}</span></header><main id="main"></main>`;
     app.querySelectorAll('nav a').forEach(a => { a.onclick = () => (a.dataset.p === 'logout' ? logout() : route(a.dataset.p)); });
@@ -100,9 +100,11 @@
    * opts.today：粗體的日；opts.mark(d, i) 回傳格子額外的 class；opts.title
    */
   // 固定欄寬，讓月班表和已排次數上下對齊：前兩欄（日、星期／標題）＋每人一欄
-  const cols = (n, extra = 0) => `<colgroup><col style="width:24px"><col style="width:26px">${'<col style="width:24px">'.repeat(n)}${'<col style="width:28px">'.repeat(extra)}</colgroup>`;
+  // extra：右側欄的寬度（數字＝幾欄 28px；陣列＝每欄寬度）
+  const rsW = extra => (Array.isArray(extra) ? extra : Array(extra).fill(28));
+  const cols = (n, extra = 0) => `<colgroup><col style="width:24px"><col style="width:26px">${'<col style="width:24px">'.repeat(n)}${rsW(extra).map(w => `<col style="width:${w}px">`).join('')}</colgroup>`;
   // 月班表右邊「每天 A／B／宿 排了沒」的欄：固定在畫面右側
-  const rsPos = (k, n) => `right:${(n - 1 - k) * 28}px`;
+  const rsPos = (k, n) => `right:${rsW(n).slice(k + 1).reduce((a, b) => a + b, 0)}px`;
   const shiftStyle = (opts, c) => { const col = opts.color && opts.color(c); return col ? ` style="color:${esc(col)}"` : ''; };
 
   function rosterTable(y, m, people, days, opts = {}) {
@@ -117,8 +119,8 @@
         (opts.right ? opts.right.heads.map((h, k) => opts.right.cell(day.d, k)).join('') : '') + '</tr>';
     }).join('');
     const R = opts.right ? opts.right.heads : [];
-    return `<h2>${opts.title || `${y}年${m}月班表`}</h2><div class="scroll${opts.grid ? ' gridwrap' : ''}"><table class="roster${opts.grid ? ' grid' : ''}">${opts.grid ? cols(people.length, R.length) : ''}
-      <tr><th rowspan="2">日</th><th rowspan="2">星期</th>${nums}${R.map((h, k) => `<th rowspan="2" class="rs" style="${rsPos(k, R.length)}">${esc(h)}</th>`).join('')}</tr><tr>${names}</tr>${body}</table></div>`;
+    return `<h2>${opts.title || `${y}年${m}月班表`}</h2><div class="scroll${opts.grid ? ' gridwrap' : ''}"><table class="roster${opts.grid ? ' grid' : ''}">${opts.grid ? cols(people.length, opts.right.widths || R.length) : ''}
+      <tr><th rowspan="2">日</th><th rowspan="2">星期</th>${nums}${R.map((h, k) => `<th rowspan="2" class="rs" style="${rsPos(k, opts.right.widths || R.length)}">${esc(h)}</th>`).join('')}</tr><tr>${names}</tr>${body}</table></div>`;
   }
 
   // ---------- 月班表（檢視、填固定排班） ----------
@@ -149,14 +151,26 @@
     const colorOf = c => { const df = defs.find(x => x.name === c); return (df && df.color) || ''; };
     // 右邊每天的固定班（休息類不列）：排了顯示番號、沒排標紅底、排到兩個人以上標橘底
     const rightDefs = () => defs.filter(x => x.kind !== '休息').map(x => x.name);
+    // 最右邊兩欄：幹部（番號個位數）、隊員的「上班（長休息）」人數
+    const COUNT_HEADS = ['幹部', '隊員'];
+    const heads = () => rightDefs().concat(COUNT_HEADS);
+    const widths = () => rightDefs().map(() => 28).concat(COUNT_HEADS.map(() => 40));
+    const onDuty = (d, i) => { const c = codeAt(d, i); return !isAway(d, i) && (c === '' || names().includes(c) || (data.onCodes || ['外']).includes(c)); };
+    const countCell = (d, k) => {
+      const cadre = k === 0, longs = defs.filter(x => x.kind === '休息').map(x => x.name);
+      let on = 0, lng = 0;
+      data.people.forEach((p, i) => { if ((Number(p.num) < 10) !== cadre || !onDuty(d, i)) return; on++; if (longs.includes(codeAt(d, i))) lng++; });
+      return `<td class="rs cnt" style="${rsPos(rightDefs().length + k, widths())}" data-rs="${d}" title="${COUNT_HEADS[k]}上班人數（括號＝長休息）">${on}(${lng})</td>`;
+    };
     const rightCell = (d, k) => {
+      if (k >= rightDefs().length) return countCell(d, k - rightDefs().length);
       const nm = rightDefs()[k], who = data.people.filter((p, i) => !isAway(d, i) && codeAt(d, i) === nm).map(p => p.num);
-      return `<td class="rs ${who.length ? (who.length > 1 ? 'dup' : 'ok') : 'miss'}" style="${rsPos(k, rightDefs().length)}" data-rs="${d}" title="${esc(nm)}">${esc(who.join('.'))}</td>`;
+      return `<td class="rs ${who.length ? (who.length > 1 ? 'dup' : 'ok') : 'miss'}" style="${rsPos(k, widths())}" data-rs="${d}" title="${esc(nm)}">${esc(who.join('.'))}</td>`;
     };
     const drawRight = d => {
       const tr = $(`#out td[data-d="${d}"]`).parentNode;
       tr.querySelectorAll('td.rs').forEach(x => x.remove());
-      tr.insertAdjacentHTML('beforeend', rightDefs().map((h, k) => rightCell(d, k)).join(''));
+      tr.insertAdjacentHTML('beforeend', heads().map((h, k) => rightCell(d, k)).join(''));
     };
     const td = (d, i) => $(`#out td[data-d="${d}"][data-i="${i}"]`);
     const nDays = () => data.days.length, nPeople = () => data.people.length;
@@ -185,7 +199,7 @@
       const days = data.days.map(day => Object.assign({}, day, { codes: day.codes.map((c, i) => codeAt(day.d, i)) }));
       $('#out').innerHTML = rosterTable(y, m, data.people, days, {
         grid: true, mark: (d, i) => (key(d, i) in pending ? 'changed' : ''), shift: c => names().includes(c), color: colorOf,
-        right: { heads: rightDefs(), cell: rightCell } });
+        right: { heads: heads(), widths: widths(), cell: rightCell } });
       const w = $('#out .scroll');
       w.tabIndex = 0; w.scrollLeft = left; w.scrollTop = top;
       // 月班表左右捲動時，下面的已排次數跟著捲，欄位才會對齊
@@ -341,8 +355,8 @@
       });
       const rows = (label, arr, cls) => groups.map((g, k) => `<tr class="${k ? '' : cls}">${k ? '' : `<th rowspan="${groups.length}" class="lbl">${label}</th>`}<th>${esc(g)}</th>` +
         data.people.map((p, i) => `<td class="${grp(p)}">${arr[i][g] || ''}</td>`).join('') + '</tr>').join('');
-      const extra = rightDefs().length, pad = extra ? `<td colspan="${extra}"></td>` : '';
-      $('#stats').innerHTML = `<div class="scroll"><table class="roster grid stats">${cols(data.people.length, extra)}
+      const extra = heads().length, pad = extra ? `<td colspan="${extra}"></td>` : '';
+      $('#stats').innerHTML = `<div class="scroll"><table class="roster grid stats">${cols(data.people.length, widths())}
         <tr><th colspan="2" class="lbl">已排次數</th>${data.people.map(p => `<th class="${grp(p)}">${esc(p.num)}</th>`).join('')}${pad}</tr>
         ${rows('當月', now, 'top').replace(/<\/tr>/g, pad + '</tr>')}${rows('全年<br>累計', total, 'top').replace(/<\/tr>/g, pad + '</tr>')}</table></div>`;
       const w = $('#out .scroll'); if (w) $('#stats .scroll').scrollLeft = w.scrollLeft;
