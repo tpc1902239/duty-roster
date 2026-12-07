@@ -253,6 +253,51 @@ function importLeave(token, y, m, grid, version) {
   });
 }
 
+/**
+ * 月中新增一個人：在現有月班表插入一欄（照番號順序），其他格子完全不動。
+ * 番號、姓名取自編制人員；from 號以前塗黑（還沒到隊），from 號起空白可以排。
+ */
+function addMonthPerson(token, y, m, name, from, version) {
+  const s = need_(token, 'month');
+  const sheet = sheetName_(y, m, '月班表');
+  name = str_(name).replace(/\s+/g, '');
+  return guarded_(sheet, version, () => {
+    const p = unitStaff_().find(u => u.name === name);
+    if (!p) throw new Error('編制人員裡找不到「' + name + '」，請先到編制人員新增。');
+    if (!(Number(p.num) > 0)) throw new Error(name + '：編制人員裡沒有番號');
+    const mo = month_(y, m);
+    if (mo.people.some(q => q.name === name)) throw new Error(name + ' 已經在 ' + m + ' 月月班表裡了');
+    const same = mo.people.find(q => Number(q.num) === Number(p.num));
+    if (same) throw new Error('番號 ' + p.num + ' 在 ' + m + ' 月月班表已經是「' + same.name + '」，請先到編制人員改番號');
+    if (!mo.people.length) throw new Error(m + ' 月月班表沒有人員欄，請先匯入假表');
+    const last = Object.keys(mo.days).length ? Math.max.apply(null, Object.keys(mo.days).map(Number)) : 31;
+    from = Number(from);
+    if (!(from >= 1 && from <= last)) throw new Error('到隊日要是 1～' + last + ' 號');
+    // 插在番號比他小的最後一個人後面（都比他大就插在最前面）
+    const sh = sheet_(sheet);
+    const before = mo.people.filter(q => Number(q.num) < Number(p.num));
+    let col;   // 新欄的欄號（從 1 算）
+    if (before.length) { col = before[before.length - 1].col + 2; sh.insertColumnAfter(col - 1); }
+    else { col = mo.people[0].col + 1; sh.insertColumnBefore(col); }
+    const nRows = sh.getLastRow();
+    const ad = sh.getRange(1, 1, nRows, 2).getValues();
+    const head = GROUP_BG[Math.min(Math.floor(Number(p.num) / 10), 5)];
+    const values = [], bg = [];
+    ad.forEach((r, i) => {
+      const d = Number(r[0]);
+      values.push([i === 0 ? Number(p.num) : i === 1 ? name : '']);
+      const isDay = i >= 2 && d && d <= 31 && str_(r[1]);
+      bg.push([i < 2 ? head : isDay ? (d < from ? '#000000' : head) : '#ffffff']);
+    });
+    sh.getRange(1, col, nRows, 1).setValues(values).setBackgrounds(bg).setFontColor('#000000')
+      .setHorizontalAlignment('center').setVerticalAlignment('middle');
+    sh.getRange(2, col).setWrap(true);
+    delete cache_['m' + y + m];
+    log_(s.user, '月班表新增人員', sheet + '：' + p.num + ' ' + name + '，' + from + ' 號起在隊');
+    return { num: Number(p.num), name, from };
+  });
+}
+
 /** 排班的人改月班表格子：changes = [{name, d, code}]。黑格（不在隊）不能改。 */
 function saveShifts(token, y, m, changes, version) {
   const s = need_(token, 'month');

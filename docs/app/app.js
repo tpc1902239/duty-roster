@@ -136,8 +136,9 @@
       <div class="muted">${edit ? '用法跟 Excel 一樣：點格子或拖曳選範圍，直接打字、Delete 清除、Ctrl+C／Ctrl+V 複製貼上（可以從 Excel 貼一整塊），方向鍵移動；雙擊格子跳出固定排班選單。黑格不能改。改完按「儲存」。'
         : '只能檢視；可以選取後 Ctrl+C 複製。'}</div>
       <div class="card bar"><input type="month" id="mon"> <button class="plain" id="go">重新整理</button>
-        ${edit ? '<button id="save" disabled>儲存</button> <button class="plain" id="undo" disabled>放棄修改</button>' : ''}
+        ${edit ? '<button id="save" disabled>儲存</button> <button class="plain" id="undo" disabled>放棄修改</button> <button class="plain" id="addp">新增人員欄</button>' : ''}
         <span id="msg" class="muted"></span></div>
+      <div class="card" id="addbox" hidden></div>
       <div class="card" id="out" hidden></div><div class="card statsbar" id="stats" hidden></div><div id="pick" class="picker" hidden></div>`;
     const $ = s => main.querySelector(s);
     $('#mon').value = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7);
@@ -375,8 +376,40 @@
       if (Object.keys(pending).length && !confirm('還有沒儲存的修改，重新整理會放棄，確定嗎？')) return;
       load();
     };
-    $('#mon').onchange = () => load();
+    $('#mon').onchange = () => { $('#addbox').hidden = true; load(); };
     if (edit) {
+      // 月中新來的人：在現有月班表加一欄，不用重新匯入假表，其他格子都不動
+      $('#addp').onclick = () => {
+        const box = $('#addbox');
+        if (!box.hidden) { box.hidden = true; return; }
+        if (!data || !data.exists) { $('#msg').textContent = '這個月還沒有月班表，請先匯入假表。'; return; }
+        if (Object.keys(pending).length) { $('#msg').textContent = '請先儲存或放棄目前的修改，再新增人員。'; return; }
+        const [y, m] = ym($('#mon').value);
+        const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10).split('-').map(Number);
+        const from = today[0] === y && today[1] === m ? today[2] : 1;
+        box.hidden = false; box.innerHTML = '<div class="muted">讀取編制人員中…</div>';
+        call('getUnitStaff').then(r => {
+          const have = new Set(data.people.map(p => p.name));
+          const list = r.staff.filter(p => !have.has(p.name) && p.status !== '不在隊').sort((a, b) => a.num - b.num);
+          if (!list.length) { box.innerHTML = `<div class="muted">編制人員裡的人都已經在 ${m} 月月班表了。新來的人請先到「編制人員」頁新增（姓名、番號），再回來按這個按鈕。</div>`; return; }
+          box.innerHTML = `<h2>新增人員到 ${y} 年 ${m} 月月班表</h2>
+            <div class="muted">在現有月班表照番號順序插入一欄，其他人的格子（A／B／宿、假）完全不動。到隊日以前的格子會塗黑（不在隊），到隊日起空白可以排班。<br>
+              名單是「編制人員」裡、還不在這個月月班表的人。下個月的月班表如果已經建好，要切到下個月再加一次。</div>
+            <p><label>人員 <select id="ap">${list.map(p => `<option value="${esc(p.name)}">${esc(p.num)} ${esc(p.name)}</option>`).join('')}</select></label>
+              <label>從 <input id="af" type="number" min="1" max="${data.days.length}" value="${from}" style="width:4em"> 號起在隊</label>
+              <button id="aok">確認新增</button> <button class="plain" id="ano">取消</button> <span id="amsg" class="muted"></span></p>`;
+          box.querySelector('#ano').onclick = () => { box.hidden = true; };
+          box.querySelector('#aok').onclick = () => {
+            const name = box.querySelector('#ap').value, f = Number(box.querySelector('#af').value);
+            if (!(f >= 1 && f <= data.days.length)) { box.querySelector('#amsg').textContent = `請填 1～${data.days.length}`; return; }
+            if (!confirm(`把 ${name} 加進 ${m} 月月班表，${f > 1 ? `1～${f - 1} 號塗黑，` : ''}${f} 號起可以排班。確定嗎？`)) return;
+            box.querySelector('#aok').disabled = true; box.querySelector('#amsg').textContent = '新增中…';
+            call('addMonthPerson', y, m, name, f, data.version)
+              .then(x => { box.hidden = true; load(`已新增 ${x.num} ${x.name}（${x.from} 號起在隊），現在可以幫他排 A／B／宿。`); })
+              .catch(e => { box.querySelector('#amsg').textContent = '錯誤：' + e.message; box.querySelector('#aok').disabled = false; });
+          };
+        }).catch(e => { box.innerHTML = '<div class="err">錯誤：' + esc(e.message) + '</div>'; });
+      };
       $('#undo').onclick = () => { pending = {}; draw(); };
       $('#save').onclick = () => {
         const [y, m] = ym($('#mon').value);
