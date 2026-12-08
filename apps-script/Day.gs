@@ -112,7 +112,7 @@ function getDay(token, date) {
   const people = [], off = [];
   roster.here.forEach(p => {
     const u = unit[p.name] || {};
-    const row = { num: p.num, name: p.name, code: p.code, role: p.role, status: u.status || '在隊', limitHours: u.hours || [], limitKind: u.kind || '' };
+    const row = { num: p.num, name: p.name, code: p.code, role: p.role, title: u.title || '', status: u.status || '在隊', limitHours: u.hours || [], limitKind: u.kind || '' };
     (p.code === '' || names.indexOf(p.code) >= 0 || on.indexOf(p.code) >= 0 ? people : off).push(row);
   });
   let events = [], calendarError = '';
@@ -120,13 +120,13 @@ function getDay(token, date) {
   const saved = readDay_(y, m, d);
   return {
     date, weekday: roster.weekday, people,
-    off: (runs => off.map(p => ({ num: p.num, name: p.name, code: p.code, role: p.role, run: runs[p.name] })))(leaveRuns_(date, off.map(p => p.name), names, on)),
-    away: roster.away.map(p => ({ num: p.num, name: p.name, role: p.role })),
+    off: (runs => off.map(p => ({ num: p.num, name: p.name, code: p.code, role: p.role, title: p.title, run: runs[p.name] })))(leaveRuns_(date, off.map(p => p.name), names, on)),
+    away: roster.away.map(p => ({ num: p.num, name: p.name, role: p.role, title: (unit[p.name] || {}).title || '' })),
     defs: shiftDefs_(), items: items_(), colors: colors_(), events, calendarError,
     yesterday: yesterday_(date, names), memo: standingMemo_() || { text: prevMemo_(date), by: '', at: '' },
     saved, version: version_(sheetName_(y, m, '存檔')),
-    // 勤務表標題的「N 人」：編制人員裡在隊／算人力的人數；沒有編制人員就用月班表人數
-    headcount: Object.keys(unit).length ? Object.keys(unit).filter(k => ['在隊', '算人力'].indexOf(unit[k].status) >= 0).length : roster.here.length + roster.away.length,
+    // 勤務表標題的「N 人」：編制人員裡在隊的人數；沒有編制人員就用月班表人數
+    headcount: Object.keys(unit).length ? Object.keys(unit).filter(k => unit[k].status === '在隊').length : roster.here.length + roster.away.length,
     settings: {
       minStandby: settingNum_('備勤最低人數', 3), drillLess: settingNum_('駕訓時備勤減少', 2), maxRun: settingNum_('連續服勤上限', 8),
       leaderMax: settingNum_('小隊長每日上限時數', 4), restHours: settingNum_('每人休息時數', 2), restMax: settingNum_('休息上限', 4),

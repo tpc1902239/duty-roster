@@ -103,7 +103,9 @@ function otCurrent_(y, m) {
   const saved = otRead_(y, m);
   const mo = month_(y, m);
   const defaults = otDefaults_();
-  const people = mo.people.map(p => ({ name: p.name, num: String(p.num) }));
+  const titles = titles_();
+  // 替代役、實習生不列停補休（已經有登記的照樣留著，下面會補回來）
+  const people = mo.people.filter(p => !noShift_(titles[p.name])).map(p => ({ name: p.name, num: String(p.num) }));
   if (saved) saved.people.forEach(p => {
     const has = Object.keys(saved.entries).some(d => saved.entries[d][p.name] !== undefined);
     if (has && !people.some(q => q.name === p.name)) people.push(p);
