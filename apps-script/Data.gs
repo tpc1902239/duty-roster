@@ -104,15 +104,16 @@ function saveShiftDefs(token, defs, version) {
 // ---------- 編制人員 ----------
 
 const STAFF_STATUS = ['在隊', '不在隊', '算人力', '不計人力'];
-const STAFF_HEAD = ['姓名', '番號', '在勤狀況', '限排時間', '限排勤務'];
+const STAFF_HEAD = ['姓名', '番號', '在勤狀況', '限排時間', '限排勤務', '職稱'];
+const STAFF_TITLES = ['分隊長', '小隊長', '隊員', '實務生', '實習生', '替代役'];   // 空白＝照番號（1 分隊長、個位數小隊長、其他隊員）
 
-/** 「編制人員」分頁：姓名、番號、在勤狀況、限排時間（空白＝不限）、限排勤務（空白＝不限）。 */
+/** 「編制人員」分頁：姓名、番號、在勤狀況、限排時間（空白＝不限）、限排勤務（空白＝不限）、職稱（空白＝照番號）。 */
 function unitStaff_() {
   if (!SpreadsheetApp.getActive().getSheetByName('編制人員')) return [];
   return rows_('編制人員').map(r => ({
     name: str_(r['姓名']).replace(/\s+/g, ''), num: Number(r['番號']) || '', status: str_(r['在勤狀況']) || '在隊',
     hours: str_(r['限排時間']).split(/[,，、\s]+/).filter(h => h).map(h => pad_(Number(h))),
-    kind: str_(r['限排勤務']),
+    kind: str_(r['限排勤務']), title: str_(r['職稱']),
   })).filter(p => p.name);
 }
 
@@ -133,12 +134,14 @@ function saveUnitStaff(token, staff, version) {
     if (STAFF_STATUS.indexOf(p.status) < 0) throw new Error(p.name + '：在勤狀況要選' + STAFF_STATUS.join('、'));
     if (p.kind && DUTY_KINDS.indexOf(p.kind) < 0) throw new Error(p.name + '：限排勤務只能是' + DUTY_KINDS.join('或') + '或空白');
     if (p.hours.some(h => HOURS.indexOf(h) < 0)) throw new Error(p.name + '：時間不對');
+    p.title = str_(p.title);
+    if (p.title && STAFF_TITLES.indexOf(p.title) < 0) throw new Error(p.name + '：職稱要選' + STAFF_TITLES.join('、') + '或空白');
   });
   return guarded_('編制人員', version, () => {
     const ss = SpreadsheetApp.getActive();
     const sh = ss.getSheetByName('編制人員') || ss.insertSheet('編制人員');
     const values = [STAFF_HEAD].concat(staff.map(p =>
-      [p.name, Number(p.num), p.status, HOURS.filter(h => p.hours.indexOf(h) >= 0).join(','), p.kind || '']));
+      [p.name, Number(p.num), p.status, HOURS.filter(h => p.hours.indexOf(h) >= 0).join(','), p.kind || '', p.title]));
     sh.clear();
     sh.getRange(1, 1, values.length, STAFF_HEAD.length).setNumberFormat('@').setValues(values);
     sh.getRange(1, 1, 1, STAFF_HEAD.length).setFontWeight('bold').setBackground('#ddebf7');

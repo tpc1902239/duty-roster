@@ -791,11 +791,18 @@
   // ---------- 編制人員 ----------
 
   const STAFF_STATUS = ['在隊', '不在隊', '算人力', '不計人力'];
+  const STAFF_TITLES = ['分隊長', '小隊長', '隊員', '實務生', '實習生', '替代役'];
+  /** 職稱：編制人員有選就照選的；沒選就看「人員」分頁的身分；再沒有就照番號（1 分隊長、個位數小隊長、51/52 實務生、53 實習生、其他隊員）。 */
+  const titleOf = p => {
+    const k = Number(p.num);
+    return p.title || (/實習生|實務生|替代役/.exec(p.role || '') || [])[0]
+      || (k === 1 ? '分隊長' : k < 10 ? '小隊長' : [51, 52].includes(k) ? '實務生' : k === 53 ? '實習生' : '隊員');
+  };
 
   function pageUnitStaff(main) {
     const edit = canEdit('staff');
     main.innerHTML = `<h1>編制人員</h1>
-      <div class="muted">分隊編制的人員和番號（取代 4.2 版的「番名」）。「限排時間」「限排勤務」是給自動填空用的限制：有勾時間的人只排那些時段，有選勤務的人只排那種勤務；都空白＝不限。</div>
+      <div class="muted">分隊編制的人員和番號（取代 4.2 版的「番名」）。「職稱」影響勤務表備勤人數、召回梯次和消防署格式（空白＝照番號）。「限排時間」「限排勤務」是給自動填空用的限制：有勾時間的人只排那些時段，有選勤務的人只排那種勤務；都空白＝不限。</div>
       <div class="card"><div class="scroll" id="list"></div>
         ${edit ? '<p><button class="plain" id="add">＋ 新增</button> <button class="plain" id="fill">從月班表帶入</button> <button id="save">儲存</button> <span id="msg" class="muted"></span></p>'
           : '<p class="muted">只有管理員可以修改。</p>'}</div>`;
@@ -803,11 +810,12 @@
     let staff = [], version = 0;
     const dis = edit ? '' : 'disabled';
     const draw = () => {
-      $('#list').innerHTML = `<table class="defs"><tr><th>姓名</th><th>番號</th><th>在勤狀況</th><th colspan="${HOURS.length}">限排時間</th><th>限排勤務</th>${edit ? '<th></th>' : ''}</tr>
-        <tr><th></th><th></th><th></th>${HOURS.map(h => `<th>${h}</th>`).join('')}<th></th>${edit ? '<th></th>' : ''}</tr>` +
+      $('#list').innerHTML = `<table class="defs"><tr><th>姓名</th><th>番號</th><th>職稱</th><th>在勤狀況</th><th colspan="${HOURS.length}">限排時間</th><th>限排勤務</th>${edit ? '<th></th>' : ''}</tr>
+        <tr><th></th><th></th><th></th><th></th>${HOURS.map(h => `<th>${h}</th>`).join('')}<th></th>${edit ? '<th></th>' : ''}</tr>` +
         staff.map((p, k) => `<tr data-k="${k}">
           <td><input class="nm" value="${esc(p.name)}" size="5" ${dis}></td>
           <td><input class="no" value="${esc(p.num)}" size="3" inputmode="numeric" ${dis}></td>
+          <td><select class="ti" ${dis}><option value="">照番號</option>${STAFF_TITLES.map(x => `<option ${x === p.title ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
           <td><select class="st" ${dis}>${STAFF_STATUS.map(x => `<option ${x === p.status ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
           ${HOURS.map(h => `<td><input type="checkbox" data-h="${h}" ${p.hours.includes(h) ? 'checked' : ''} ${dis}></td>`).join('')}
           <td><select class="kd" ${dis}><option value="">不限</option>${KINDS.map(x => `<option ${x === p.kind ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
@@ -820,6 +828,7 @@
         p.name = tr.querySelector('.nm').value.trim();
         p.num = tr.querySelector('.no').value.trim();
         p.status = tr.querySelector('.st').value;
+        p.title = tr.querySelector('.ti').value;
         p.kind = tr.querySelector('.kd').value;
         p.hours = [...tr.querySelectorAll('input[data-h]:checked')].map(x => x.dataset.h);
       });
@@ -829,7 +838,7 @@
       if ($('#msg')) $('#msg').textContent = done;
     });
     if (edit) {
-      $('#add').onclick = () => { read(); staff.push({ name: '', num: '', status: '在隊', hours: [], kind: '' }); draw(); main.querySelector('tr[data-k]:last-child .nm').focus(); };
+      $('#add').onclick = () => { read(); staff.push({ name: '', num: '', title: '', status: '在隊', hours: [], kind: '' }); draw(); main.querySelector('tr[data-k]:last-child .nm').focus(); };
       $('#fill').onclick = () => {
         read();
         const [y, m] = ym(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7));
@@ -837,7 +846,7 @@
           if (!mo.exists) throw new Error(`${y} 年 ${m} 月還沒有月班表`);
           const have = new Set(staff.map(p => p.name));
           const add = mo.people.filter(p => !have.has(p.name));
-          add.forEach(p => staff.push({ name: p.name, num: p.num, status: '在隊', hours: [], kind: '' }));
+          add.forEach(p => staff.push({ name: p.name, num: p.num, title: '', status: '在隊', hours: [], kind: '' }));
           draw(); $('#msg').textContent = `從 ${m} 月月班表帶入 ${add.length} 人，按「儲存」才會存。`;
         }).catch(e => { $('#msg').textContent = '錯誤：' + e.message; });
       };
@@ -1762,8 +1771,10 @@
       // 備勤人員（B13）：今天有班的人，扣掉「離」「外」
       const today = D.people.slice().sort((a, b) => n(a) - n(b));
       const onDuty = today.filter(p => p.code !== '離' && p.code !== '外');
-      const isRole = (p, t, nums2) => (p.role || '').includes(t) || nums2.includes(n(p));
-      V.B13 = onDuty.map(p => p.num).join('.') + ` 合計${onDuty.length}人(含實務生${onDuty.filter(p => isRole(p, '實務生', [51, 52])).length}人、實習生${onDuty.filter(p => isRole(p, '實習生', [53])).length}人)，除上列各項勤務外餘日備勤`;
+      // 括號裡只列今天真的有的：實習生、實務生、替代役（照編制人員的職稱）
+      const extra = ['實習生', '實務生', '替代役'].map(t => [t, onDuty.filter(p => titleOf(p) === t).length]).filter(([, k]) => k)
+        .map(([t, k]) => `${t}${k}人`).join('、');
+      V.B13 = onDuty.map(p => p.num).join('.') + ` 合計${onDuty.length}人${extra ? `(含${extra})` : ''}，除上列各項勤務外餘日備勤`;
 
       // 假別（同 VBA：看月班表當天的代號）
       const all = D.people.concat(D.off).sort((a, b) => n(a) - n(b));
@@ -1834,10 +1845,12 @@
       // 召回：補休、休假（補、超、◎、△）沒有連休 4 天以上的是第二梯次；輪休、連休 4 天以上的是第三梯次；
       // 公假、婚假、喪假等其他假別都不召回，但算在連休天數裡（後端跨月份算好 run）
       const RECALL = c => ['補', '超', '◎', '△'].includes(c);
-      const offs = D.off.slice().sort((a, b) => n(a) - n(b));
+      // 實習生、替代役不列召回梯次（實務生要列）
+      const recallable = p => !['實習生', '替代役'].includes(titleOf(p));
+      const offs = D.off.filter(recallable).sort((a, b) => n(a) - n(b));
       const tier2 = offs.filter(p => RECALL(p.code) && (p.run || 1) < 4).map(p => p.num);
       const tier3 = offs.filter(p => String(p.code)[0] === '○' || (RECALL(p.code) && (p.run || 1) >= 4)).map(p => p.num);
-      V.P32 = `一、第一梯次(外勤、休息時間人員):${onDuty.map(p => p.num).join('.')}；第二梯次(補休、休假):${tier2.join('.')}；第三梯次(輪休及連4日不等):${tier3.join('.')}。\n二、備勤包括救災、救護、在隊車輛保養、試車、試水、試梯、在隊體技能訓練及資料處理等。\n三、搶救演練及訓練：包括常訓、組合訓練、體技能訓練、救災演練及其他應變演習訓練。\n四、分、小隊長帶班服勤應於勤務表載明，專案勤務、特定勤務於「其他臨時勤務」內依序註明。`;
+      V.P32 = `一、第一梯次(外勤、休息時間人員):${onDuty.filter(recallable).map(p => p.num).join('.')}；第二梯次(補休、休假):${tier2.join('.')}；第三梯次(輪休及連4日不等):${tier3.join('.')}。\n二、備勤包括救災、救護、在隊車輛保養、試車、試水、試梯、在隊體技能訓練及資料處理等。\n三、搶救演練及訓練：包括常訓、組合訓練、體技能訓練、救災演練及其他應變演習訓練。\n四、分、小隊長帶班服勤應於勤務表載明，專案勤務、特定勤務於「其他臨時勤務」內依序註明。`;
       V.Q37 = '1.在勤幹部:' + today.filter(p => n(p) >= 1 && n(p) <= 5).map(p => (n(p) === 1 ? '分隊長' : '小隊長') + p.name + ' ').join('') + '\n' + $('#memo').value;
 
       // 排版：值班／救護／休息／外勤格子太長時，在「.」的地方換行，不讓番號被拆成兩半；
@@ -2007,7 +2020,7 @@
         // 單位人員設定番號
         const staff = D.people.concat(D.off, D.away || []).sort((a, b) => n(a) - n(b)).map(p => ({
           num: pad(n(p)), name: p.name,
-          title: n(p) === 1 ? '分隊長' : n(p) < 10 ? '小隊長' : (/實習生|實務生|替代役/.exec(p.role || '') || ['隊員'])[0],
+          title: titleOf(p),
         }));
         return NFA.build(N, staff);
       }).then(blob => {

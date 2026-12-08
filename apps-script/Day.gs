@@ -112,7 +112,7 @@ function getDay(token, date) {
   const people = [], off = [];
   roster.here.forEach(p => {
     const u = unit[p.name] || {};
-    const row = { num: p.num, name: p.name, code: p.code, role: p.role, status: u.status || '在隊', limitHours: u.hours || [], limitKind: u.kind || '' };
+    const row = { num: p.num, name: p.name, code: p.code, role: p.role, title: u.title || '', status: u.status || '在隊', limitHours: u.hours || [], limitKind: u.kind || '' };
     (p.code === '' || names.indexOf(p.code) >= 0 || on.indexOf(p.code) >= 0 ? people : off).push(row);
   });
   let events = [], calendarError = '';
@@ -120,8 +120,8 @@ function getDay(token, date) {
   const saved = readDay_(y, m, d);
   return {
     date, weekday: roster.weekday, people,
-    off: (runs => off.map(p => ({ num: p.num, name: p.name, code: p.code, role: p.role, run: runs[p.name] })))(leaveRuns_(date, off.map(p => p.name), names, on)),
-    away: roster.away.map(p => ({ num: p.num, name: p.name, role: p.role })),
+    off: (runs => off.map(p => ({ num: p.num, name: p.name, code: p.code, role: p.role, title: p.title, run: runs[p.name] })))(leaveRuns_(date, off.map(p => p.name), names, on)),
+    away: roster.away.map(p => ({ num: p.num, name: p.name, role: p.role, title: (unit[p.name] || {}).title || '' })),
     defs: shiftDefs_(), items: items_(), colors: colors_(), events, calendarError,
     yesterday: yesterday_(date, names), memo: standingMemo_() || { text: prevMemo_(date), by: '', at: '' },
     saved, version: version_(sheetName_(y, m, '存檔')),
