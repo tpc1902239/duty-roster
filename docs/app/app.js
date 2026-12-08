@@ -1855,8 +1855,8 @@
         const k = COLS[c - 1] + r;
         if (!V[k]) set(c, r, next(c === 6));
       });
-      const subs = onDuty.map(p => String(p.num)).filter(isSub);
-      V.U31 = subs.length ? subs.join('.') : next();      // 火場攝影：有替代役就放替代役
+      const subMen = onDuty.map(p => String(p.num)).filter(isSub);
+      V.U31 = subMen.length ? subMen.join('.') : next();      // 火場攝影：有替代役就放替代役
       const left = pool.filter(v => !used.has(v));
       if (left.length) warn.push('救災任務編組格子已滿，還有 ' + left.join('.') + ' 沒排進去，請手動處理');
 
