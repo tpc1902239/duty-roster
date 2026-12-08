@@ -105,7 +105,7 @@ function saveShiftDefs(token, defs, version) {
 
 const STAFF_STATUS = ['在隊', '不在隊', '不計人力'];   // 舊的「算人力」讀進來當「在隊」
 const STAFF_HEAD = ['姓名', '番號', '在勤狀況', '限排時間', '限排勤務', '職稱'];
-const STAFF_TITLES = ['分隊長', '副分隊長', '小隊長', '隊員', '實務生', '實習生', '替代役'];   // 空白＝照番號（1 分隊長、個位數小隊長、其他隊員）
+const STAFF_TITLES = ['分隊長', '副分隊長', '小隊長', '隊員', '實務生', '實習生', '替代役', '替代役(家因)'];   // 空白＝照番號（1 分隊長、個位數小隊長、其他隊員）
 
 /** 「編制人員」分頁：姓名、番號、在勤狀況、限排時間（空白＝不限）、限排勤務（空白＝不限）、職稱（空白＝照番號）。 */
 function unitStaff_() {
@@ -116,6 +116,18 @@ function unitStaff_() {
     kind: str_(r['限排勤務']), title: str_(r['職稱']),
   })).filter(p => p.name);
 }
+
+/** 每個人的職稱（姓名 → 職稱）：編制人員有選就照選的，沒選照番號（同網頁 titleOf）。 */
+function titles_() {
+  const out = {};
+  unitStaff_().forEach(u => {
+    const k = Number(u.num);
+    out[u.name] = u.title || (k === 1 ? '分隊長' : k < 10 ? '小隊長' : k === 51 || k === 52 ? '實務生' : k === 53 ? '實習生' : '隊員');
+  });
+  return out;
+}
+/** 替代役、實習生：不算 A／B／宿次數，也不列停補休（實務生要）。 */
+function noShift_(title) { return title === '實習生' || String(title || '').indexOf('替代役') === 0; }
 
 function getUnitStaff(token) {
   need_(token);
@@ -200,6 +212,7 @@ function getMonth(token, y, m) {
   const mo = month_(y, m);
   return {
     exists: true, version: version_(name), onCodes: onCodes_(),
+    titles: Object.fromEntries(unitStaff_().map(u => [u.name, u.title])),
     people: mo.people.map(p => ({ num: p.num, name: p.name })),
     days: Object.keys(mo.days).map(Number).sort((a, b) => a - b)
       .map(d => ({ d, weekday: mo.days[d].weekday, codes: mo.days[d].codes, away: mo.days[d].away })),
