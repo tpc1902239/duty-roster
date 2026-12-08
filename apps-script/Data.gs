@@ -103,7 +103,7 @@ function saveShiftDefs(token, defs, version) {
 
 // ---------- 編制人員 ----------
 
-const STAFF_STATUS = ['在隊', '不在隊', '算人力', '不計人力'];
+const STAFF_STATUS = ['在隊', '不在隊', '不計人力'];   // 舊的「算人力」讀進來當「在隊」
 const STAFF_HEAD = ['姓名', '番號', '在勤狀況', '限排時間', '限排勤務', '職稱'];
 const STAFF_TITLES = ['分隊長', '副分隊長', '小隊長', '隊員', '實務生', '實習生', '替代役'];   // 空白＝照番號（1 分隊長、個位數小隊長、其他隊員）
 
@@ -111,7 +111,7 @@ const STAFF_TITLES = ['分隊長', '副分隊長', '小隊長', '隊員', '實�
 function unitStaff_() {
   if (!SpreadsheetApp.getActive().getSheetByName('編制人員')) return [];
   return rows_('編制人員').map(r => ({
-    name: str_(r['姓名']).replace(/\s+/g, ''), num: Number(r['番號']) || '', status: str_(r['在勤狀況']) || '在隊',
+    name: str_(r['姓名']).replace(/\s+/g, ''), num: Number(r['番號']) || '', status: str_(r['在勤狀況']) === '算人力' ? '在隊' : str_(r['在勤狀況']) || '在隊',
     hours: str_(r['限排時間']).split(/[,，、\s]+/).filter(h => h).map(h => pad_(Number(h))),
     kind: str_(r['限排勤務']), title: str_(r['職稱']),
   })).filter(p => p.name);
