@@ -1424,6 +1424,31 @@
       if ([1, 3, 5].includes(wd) && !rows.some(r => r.item === '大隊送公文')) add('提醒', '今天星期' + WEEK[wd] + '，沒有排大隊送公文');
       if (carDay(D) && !nums($('#car').value).length) add('提醒', '今天要車輛保養，還沒排人');
       if (!trainOf(D) && !nums($('#pe').value).length) add('提醒', '體技能教官還沒排人');
+      // 教官在訓練時段被排到救護、外勤或休息（值班在分隊不算；訓練類外勤不算）
+      // 救護訓練：教官＝救護訓練表的教官番號，時間照表上的時間欄（沒寫就 16–18）；沒有救護訓練：體技能教官 15–17
+      {
+        const tr = trainOf(D);
+        let who, a, b, what;
+        if (tr) {
+          const tt = String(tr[1] == null ? '' : tr[1]).match(/(\d{1,2})[:：]?(\d{2})?\s*[-~～－]\s*(\d{1,2})/);
+          [a, b] = tt ? [Number(tt[1]), Number(tt[3])] : [16, 18];
+          who = nums(tr[4]); what = '救護教官';
+        } else { [a, b] = [15, 17]; who = nums($('#pe').value); what = '體技能教官'; }
+        const idx = [];
+        for (let x = a; x !== b && idx.length < 24; x = (x + 1) % 24) idx.push(HOURS.indexOf(pad(x)));
+        who.forEach(n => {
+          const hit = [];
+          idx.forEach(h => rows.forEach((r, k) => {
+            if (r.cells[h] !== n || r.type === '值班' || r.category === '訓練') return;
+            hit.push([k, h]);
+          }));
+          if (hit.length) {
+            const p = D.people.find(x => String(x.num) === n);
+            const hs = [...new Set(hit.map(([, h]) => h))].sort((x, y) => x - y);
+            add('提醒', `${n} ${p ? p.name : ''} 是${what}，訓練時段（${pad(a)}–${pad(b)}）排到 ${[...new Set(hit.map(([k]) => rows[k].label))].join('、')}：${hoursText(hs)}`, hit);
+          }
+        });
+      }
       if (!subs().length) add('提醒', '為民服務暨深夜救護備二替還沒排人');
       marks = mk;
       return out;
