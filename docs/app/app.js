@@ -1563,11 +1563,11 @@
       c.innerHTML = '<input class="cell">';
       const inp = c.firstChild;
       inp.value = text ?? rows[r].cells[h];
+      editing = inp;
       inp.focus();
-      editing = true;
       const done = (save, next) => {
-        if (!editing) return;
-        editing = false;
+        if (editing !== inp) return;
+        editing = null;
         if (save) { const v = inp.value; const multi = rng().ra !== rng().rb || rng().ha !== rng().hb; if (multi) eachSel((a, b) => setCell(a, b, v)); else setCell(r, h, v); }
         draw();
         if (next) move(...next, false);
@@ -1608,8 +1608,10 @@
         inp.onblur = fin; inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { inp.value = rows[k].label; inp.blur(); } };
       }
     });
+    // 編輯中的輸入框如果被重畫掉（不在畫面上了），就不算編輯中，免得整張表卡住不能打字
+    const isEditing = () => { if (editing && !editing.isConnected) editing = null; return !!editing; };
     $('#gw').addEventListener('keydown', e => {
-      if (!sel || editing) return;
+      if (!sel || isEditing()) return;
       const k = e.key, ctrl = e.ctrlKey || e.metaKey;
       const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
       if (arrows[k]) { e.preventDefault(); move(...arrows[k], e.shiftKey); }
@@ -1619,18 +1621,19 @@
       else if ((k === 'Delete' || k === 'Backspace') && edit) { e.preventDefault(); eachSel((a, h) => setCell(a, h, '')); draw(); }
       else if (k.length === 1 && !ctrl && !e.altKey && edit) { e.preventDefault(); startEdit(k); }
     });
-    $('#gw').addEventListener('compositionstart', () => { if (!editing && sel && edit) startEdit(''); });
+    // 中文輸入法開始打字：只有在選取格子時才開格子輸入框；在勤務名稱等輸入框裡打字不要搶走
+    $('#gw').addEventListener('compositionstart', e => { if (e.target.closest('input, select, textarea')) return; if (!isEditing() && sel && edit) startEdit(''); });
     const focused = () => main.querySelector('#gw:focus');
     const onCopy = e => {
       if (!main.isConnected) return document.removeEventListener('copy', onCopy);
-      if (!sel || editing || !focused()) return;
+      if (!sel || isEditing() || !focused()) return;
       const r = rng(), out = [];
       for (let a = r.ra; a <= r.rb; a++) out.push(rows[a].cells.slice(r.ha, r.hb + 1).join('\t'));
       e.clipboardData.setData('text/plain', out.join('\n')); e.preventDefault();
     };
     const onPaste = e => {
       if (!main.isConnected) return document.removeEventListener('paste', onPaste);
-      if (!edit || !sel || editing || !focused()) return;
+      if (!edit || !sel || isEditing() || !focused()) return;
       e.preventDefault();
       const block = e.clipboardData.getData('text/plain').replace(/\r/g, '').replace(/\n$/, '').split('\n').map(r => r.split('\t'));
       const r = rng();
