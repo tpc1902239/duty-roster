@@ -347,8 +347,7 @@ function getOtForecast(token, y, m) {
 
 /** 按「更新」：重新讀行事曆，算存檔區最後一天之後每天的預估，存到「YYYY-MM 超勤預估」。 */
 function updateOtForecast(token, y, m) {
-  const s = need_(token);
-  if (!s.roles.includes('管理員') && !(s.perms && s.perms.overtime)) throw new Error('沒有「停休登記」的權限');
+  const s = need_(token, 'otforecast');
   if (!SpreadsheetApp.getActive().getSheetByName(sheetName_(y, m, '月班表'))) throw new Error(y + ' 年 ' + m + ' 月還沒有月班表');
   const cutoff = otCutoff_(y, m);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
