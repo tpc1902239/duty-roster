@@ -20,7 +20,7 @@ const api_ = () => ({
   needsSetup, setupAdmin, login, logout, changePassword, listAccounts, saveAccount, deleteAccount, recentLog,
   loadDay, getShiftDefs, saveShiftDefs, getMonth, importLeave, saveShifts, addMonthPerson, getShiftCounts, getTable, saveTable, getUnitStaff, saveUnitStaff, saveBase,
   getItems, saveItems, getDay, saveDay, saveMemo, getColors, saveColors, getSheetTemplate, saveSheetFile, getDrill, saveDrill, getWater, saveWater, getSaveMonth,
-  getOvertime, saveOvertime, saveFull, saveOtRules,
+  getOvertime, saveOvertime, saveFull, saveOtRules, getOtForecast, updateOtForecast,
 });
 
 /**
