@@ -67,6 +67,7 @@
     { id: 'drill', name: '駕訓登記', perm: true },
     { id: 'water', name: '水源登記', perm: true },
     { id: 'overtime', name: '停補休登記', perm: true },
+    { id: 'otforecast', name: '超勤剩餘時數', show: () => canSee('overtime') },
     { id: 'leave', name: '匯入假表', perm: true },
     { id: 'tables', name: '車輛／救護訓練', perm: true },
     { id: 'accounts', name: '帳號管理', show: isAdmin },
@@ -83,7 +84,7 @@
       pages.map(p => `<a data-p="${p.id}" class="${p.id === id ? 'on' : ''}">${p.name}</a>`).join('')
     }<a data-p="logout">登出</a></nav><span class="who">${esc(me.name)}${isAdmin() ? '（管理員）' : ''}</span></header><main id="main"></main>`;
     app.querySelectorAll('nav a').forEach(a => { a.onclick = () => (a.dataset.p === 'logout' ? logout() : route(a.dataset.p)); });
-    ({ day: pageDay, saves: pageSaves, items: pageItems, colors: pageColors, month: pageMonth, shiftdefs: pageShiftDefs, staff: pageUnitStaff, drill: pageDrill, water: pageWater, overtime: pageOvertime, leave: pageLeave, tables: pageTables, accounts: pageAccounts, log: pageLog, password: pagePassword })[id](document.getElementById('main'));
+    ({ day: pageDay, saves: pageSaves, items: pageItems, colors: pageColors, month: pageMonth, shiftdefs: pageShiftDefs, staff: pageUnitStaff, drill: pageDrill, water: pageWater, overtime: pageOvertime, otforecast: pageOtForecast, leave: pageLeave, tables: pageTables, accounts: pageAccounts, log: pageLog, password: pagePassword })[id](document.getElementById('main'));
   }
 
   // ---------- 共用：月班表表格 ----------
@@ -789,6 +790,83 @@
       };
       window.onbeforeunload = e => { if (dirty) { save(); e.preventDefault(); e.returnValue = ''; } };
     }
+    load();
+  }
+
+  // ---------- 超勤剩餘時數（預估到月底） ----------
+  // 存檔區排好的最後一天（含）以前用停補休登記；之後用行事曆預估（按「更新」才重新讀行事曆）。
+  // 剩餘＝剩餘超勤時數 −（已登記＋預估）的加總，算法同停補休登記的「超勤結算」。
+
+  function pageOtForecast(main) {
+    main.classList.add('wide');
+    main.innerHTML = `<h1>超勤剩餘時數</h1>
+      <div class="muted">預估每個人到月底還剩多少超勤時數。存檔區已經排好的日子用<b>停補休登記</b>；之後的日子讀<b>行事曆</b>：
+        休假的人被行事曆指定去做勤務算停休（負數），行事曆上的休息超過每天的休息時數算補休（正數；「長」這種休息班自己班的時段不算），跟排班區存檔時的算法一樣。
+        行事曆改了要按「更新」才會重算。</div>
+      <div class="card"><input type="month" id="mon"> <button id="upd">更新</button> <span id="msg" class="muted" style="margin-left:8px"></span></div>
+      <div class="card" id="out"></div>`;
+    const $ = s => main.querySelector(s);
+    $('#mon').value = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7);
+    let D = null;
+
+    const draw = () => {
+      const [y, m] = ym($('#mon').value);
+      const P = D.ot.people, days = new Date(Date.UTC(y, m, 0)).getUTCDate(), cut = D.cutoff, F = D.forecast;
+      const col = Object.fromEntries(D.month.people.map((p, i) => [p.name, i]));
+      const dayOf = Object.fromEntries(D.month.days.map(x => [x.d, x]));
+      const g = p => grp({ num: Number(p.num) || 99 });
+      // 預估要涵蓋存檔區最後一天之後的每一天；之後又多排了幾天沒關係（那幾天改用登記）
+      const stale = !F || F.from > cut;
+      const valOf = (d, n) => (d <= cut ? (D.ot.entries[d] || {})[n] : F && d > F.from ? (F.entries[d] || {})[n] : undefined);
+      const official = D.ot.official === '' ? D.suggest : D.ot.official;
+      const { res } = otCalc(Object.assign({}, D, { ot: Object.assign({}, D.ot, { entries: {} }) }), official);
+      const reg = P.map(p => { let s = 0; for (let d = 1; d <= cut; d++) s += Number((D.ot.entries[d] || {})[p.name]) || 0; return s; });
+      const fc = P.map(p => { let s = 0; for (let d = cut + 1; d <= days; d++) s += Number(valOf(d, p.name)) || 0; return s; });
+      const L = D.ot.limit === '' ? null : Number(D.ot.limit);
+      const cls = f => (f === null ? '' : L !== null && f > L ? 'over' : f < 0 ? 'under' : '');
+      const head = `<tr><th rowspan="2">日</th><th rowspan="2"></th>${P.map(p => `<th class="${g(p)}">${esc(p.num)}</th>`).join('')}<th rowspan="2" class="memo">說明</th></tr>
+        <tr>${P.map(p => `<th class="${g(p)} name">${[...p.name].map(esc).join('<br>')}</th>`).join('')}</tr>`;
+      let body = '';
+      for (let d = 1; d <= days; d++) {
+        const w = weekdayOf(y, m, d), day = dayOf[d], future = d > cut;
+        body += `<tr class="${future ? 'fc' : ''}${d === cut + 1 ? ' cutline' : ''}"><td>${d}</td><td class="${w === '六' || w === '日' ? 'wkend' : ''}">${w}</td>` + P.map(p => {
+          const i = col[p.name], away = !day || i === undefined || day.away[i];
+          const v = valOf(d, p.name);
+          return `<td class="${away ? 'away' : g(p)}"><span class="ot${v ? ' has' : ''}${v < 0 ? ' neg' : v > 0 ? ' pos' : ''}">${v ? esc(fmtH(v)) : ''}</span></td>`;
+        }).join('') + (t => `<td class="memo" title="${esc(t)}">${esc(t)}</td></tr>`)(future ? (F && d > F.from ? F.notes[d] || '' : '') : D.ot.notes[d] || '');
+      }
+      const R = (label, f, extra = '') => `<tr class="${extra}"><th colspan="2" class="lbl">${label}</th>${P.map((p, k) => f(k)).join('')}<td class="memo"></td></tr>`;
+      const num = x => `<td>${x ? esc(fmtH(x)) : ''}</td>`;
+      const foot = R('剩餘超勤', k => `<td>${res[k].final === null ? '—' : esc(fmtH(res[k].remain))}</td>`, 'sumrow') +
+        R(`已登記（1–${cut} 日）`, k => num(reg[k])) +
+        R(`行事曆預估（${cut + 1}–${days} 日）`, k => num(fc[k])) +
+        R('<b>到月底剩餘</b>', k => { const f = res[k].final === null ? null : res[k].remain - reg[k] - fc[k]; return `<td class="fin ${cls(f)}">${f === null ? '—' : esc(fmtH(f))}</td>`; }, 'finrow');
+      const cg = `<colgroup><col style="width:24px"><col style="width:26px">${'<col style="width:34px">'.repeat(P.length)}<col style="width:320px"></colgroup>`;
+      $('#out').innerHTML = `<div class="muted" style="margin-bottom:6px">存檔區排到 <b>${cut ? m + '/' + cut : '還沒有'}</b>：${cut ? `1–${cut} 日用停補休登記` : ''}${cut < days ? `${cut ? '，' : ''}${cut + 1}–${days} 日（淡藍底）用行事曆預估` : ''}。
+          ${F ? `行事曆上次更新：${esc(F.at)}（${esc(F.by)}）。` : ''}${stale && cut < days ? '<span class="err">行事曆預估還沒更新到最新，請按「更新」。</span>' : ''}
+          ${D.ot.official === '' ? `<span class="err">公務員上班時數還沒設定，先用預設 ${D.suggest}（在停補休登記頁設定）。</span>` : ''}
+          ${D.ot.fullNote ? '' : '<span class="err">這個月滿超勤還沒確認，先用預設值。</span>'}超過警示上限${L === null ? '' : `（${L}）`}變紅、小於 0 變藍。</div>
+        <div class="otwrap"><table class="roster grid ot otfc">${cg}<thead>${head}</thead><tbody>${body}${foot}</tbody></table></div>`;
+    };
+
+    const show = r => {
+      if (!r.exists) { D = null; const [y, m] = ym($('#mon').value); $('#out').innerHTML = `<div class="muted">${y} 年 ${m} 月還沒有月班表，請先匯入假表。</div>`; return; }
+      D = r; draw();
+    };
+    const load = () => {
+      const [y, m] = ym($('#mon').value);
+      $('#msg').textContent = '讀取中…';
+      return call('getOtForecast', y, m).then(r => { show(r); $('#msg').textContent = ''; }).catch(e => { $('#msg').textContent = '錯誤：' + e.message; });
+    };
+    $('#mon').onchange = load;
+    $('#upd').onclick = () => {
+      const [y, m] = ym($('#mon').value);
+      $('#upd').disabled = true;
+      $('#msg').textContent = '讀行事曆中，一天一天算，大約要半分鐘…';
+      call('updateOtForecast', y, m).then(r => { show(r); $('#msg').textContent = '已更新。'; })
+        .catch(e => { $('#msg').textContent = '錯誤：' + e.message; })
+        .finally(() => { $('#upd').disabled = false; });
+    };
     load();
   }
 

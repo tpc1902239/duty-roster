@@ -267,3 +267,114 @@ function otDayAuto_(date, ot, s) {
     return Object.keys(day).length;
   } finally { lock.releaseLock(); }
 }
+
+// ---------- 超勤剩餘時數（預估到月底） ----------
+// 存檔區已經排好的最後一天（含）以前：以停補休登記為準（排班區存檔時已經寫進去）。
+// 之後的日子：讀行事曆，用和排班區存檔時一樣的算法預估：
+//   休假的人被行事曆指定去做勤務（休息不算）：停休，幾小時記負幾小時；
+//   行事曆上的休息：班別是「長」這種休息班的人，自己班的時段不算、其他時段都算；其他人每天超過「每人休息時數」（預設 2）的部分算補休（正數）。
+// 按「更新」才重新讀行事曆（比較慢），結果存在「YYYY-MM 超勤預估」：
+//   第 1 列：更新時間、更新者、存檔到第幾天；第 2 列：日、星期、姓名…、說明；第 3 列起每天一列。
+
+/** 存檔區這個月排到第幾天（沒有就 0）。 */
+function otCutoff_(y, m) {
+  const days = Object.keys(saveBlocks_(y, m)).map(Number);
+  return days.length ? Math.max.apply(null, days) : 0;
+}
+
+/** 讀「YYYY-MM 超勤預估」；沒有就 null。 */
+function otForecastRead_(y, m) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(sheetName_(y, m, '超勤預估'));
+  if (!sh || sh.getLastRow() < 2) return null;
+  const v = sh.getDataRange().getDisplayValues();
+  const head = v[1].map(str_), last = head.indexOf('說明');
+  if (last < 0) return null;
+  const entries = {}, notes = {};
+  for (let r = 2; r < v.length; r++) {
+    const d = Number(v[r][0]);
+    if (!d) continue;
+    for (let c = 2; c < last; c++) {
+      const x = str_(v[r][c]);
+      if (x !== '' && !isNaN(Number(x))) (entries[d] = entries[d] || {})[str_(head[c])] = Number(x);
+    }
+    if (str_(v[r][last])) notes[d] = str_(v[r][last]);
+  }
+  return { at: str_(v[0][1]), by: str_(v[0][3]), from: Number(v[0][5]) || 0, entries, notes };
+}
+
+/** 一天的行事曆預估：{entries: {姓名: 時數}, note: 說明}。 */
+function otForecastDay_(date, defs, restHours) {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!month_(y, m).days[d]) return { entries: {}, note: '' };
+  const roster = dayRoster_(date);
+  const names = defs.length ? defs.map(x => x.name) : SHIFT_CODES, on = onCodes_();
+  const isOn = p => p.code === '' || names.indexOf(p.code) >= 0 || on.indexOf(p.code) >= 0;
+  const events = calendarOn_(date).filter(ev => ev.start !== null && ev.people.length);
+  // 同排班區：行事曆時間換成 08 起算的第幾小時 [a, b)
+  const range = ev => { const a = (ev.start - 8 + 24) % 24; let b = (ev.end - 8 + 24) % 24; if (b <= a) b += 24; return [a, Math.min(b, 24)]; };
+  const hoursOf = (name, rest) => {
+    const set = {};
+    events.filter(ev => (ev.kind === '休息') === rest && ev.people.indexOf(name) >= 0)
+      .forEach(ev => { const [a, b] = range(ev); for (let h = a; h < b; h++) set[h] = ev; });
+    return set;
+  };
+  const entries = {}, notes = [];
+  roster.here.forEach(p => {
+    let x = 0, why = '';
+    if (!isOn(p)) {
+      const set = hoursOf(p.name, false), n = Object.keys(set).length;
+      if (n) { x = -n; why = uniq_(Object.keys(set).map(h => set[h].duty)).join('、'); }
+    } else {
+      const set = hoursOf(p.name, true), hs = Object.keys(set).map(Number);
+      if (!hs.length) return;
+      const def = defs.find(z => z.name === p.code);
+      x = def && def.kind === '休息' ? hs.filter(h => def.hours.indexOf(HOURS[h]) < 0).length : Math.max(0, hs.length - restHours);
+      if (x) why = '休息 ' + hs.length + ' 小時';
+    }
+    if (x) { entries[p.name] = x; notes.push(p.name + (x > 0 ? ' +' : ' ') + x + '（' + why + '）'); }
+  });
+  return { entries, note: notes.join('；') };
+}
+
+const uniq_ = a => a.filter((x, i) => a.indexOf(x) === i);
+
+/** 超勤剩餘時數頁：停補休登記的資料＋上次更新的行事曆預估＋存檔區排到第幾天。 */
+function getOtForecast(token, y, m) {
+  const out = getOvertime(token, y, m);
+  if (!out.exists) return out;
+  return Object.assign(out, { cutoff: otCutoff_(y, m), forecast: otForecastRead_(y, m) });
+}
+
+/** 按「更新」：重新讀行事曆，算存檔區最後一天之後每天的預估，存到「YYYY-MM 超勤預估」。 */
+function updateOtForecast(token, y, m) {
+  const s = need_(token);
+  if (!s.roles.includes('管理員') && !(s.perms && s.perms.overtime)) throw new Error('沒有「停休登記」的權限');
+  if (!SpreadsheetApp.getActive().getSheetByName(sheetName_(y, m, '月班表'))) throw new Error(y + ' 年 ' + m + ' 月還沒有月班表');
+  const cutoff = otCutoff_(y, m);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const defs = shiftDefs_(), restHours = settingNum_('每人休息時數', 2);
+  const people = otCurrent_(y, m).people.map(p => p.name);
+  const per = {};
+  for (let d = cutoff + 1; d <= days; d++) per[d] = otForecastDay_(y + '-' + pad_(m) + '-' + pad_(d), defs, restHours);
+  // 停補休表上沒有的人（例如替代役）有預估也列出來，畫面上不顯示
+  Object.keys(per).forEach(d => Object.keys(per[d].entries).forEach(n => { if (people.indexOf(n) < 0) people.push(n); }));
+  const at = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm');
+  const W = Math.max(people.length + 3, 6);
+  const row = a => a.concat(Array(Math.max(0, W - a.length)).fill(''));
+  const values = [row(['更新時間', at, '更新者', s.name, '存檔到', cutoff]), row(['日', '星期'].concat(people, ['說明']))];
+  for (let d = 1; d <= days; d++) {
+    const e = per[d] ? per[d].entries : {};
+    values.push(row([d, '日一二三四五六'[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]]
+      .concat(people.map(n => (e[n] === undefined ? '' : e[n])), [per[d] ? per[d].note : (d <= cutoff ? '（已排班，以停補休登記為準）' : '')])));
+  }
+  const ss = SpreadsheetApp.getActive();
+  const name = sheetName_(y, m, '超勤預估');
+  const sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  sh.clear();
+  sh.getRange(1, 1, values.length, W).setValues(values);
+  sh.getRange(1, 1, 2, W).setFontWeight('bold').setBackground('#ddebf7');
+  sh.setFrozenRows(2);
+  sh.setFrozenColumns(2);
+  log_(s.user, '超勤剩餘時數更新', y + '-' + pad_(m) + '（存檔到 ' + cutoff + ' 日，之後讀行事曆）');
+  return getOtForecast(token, y, m);
+}
