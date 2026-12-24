@@ -12,11 +12,11 @@
   // 各頁權限：'' 不可看、'看'、'改'。管理員全部都能改。舊的登入資料沒有 perms 就照角色換算（同 Auth.gs 的 permsFromRoles_）。
   const permOf = id => {
     if (isAdmin()) return '改';
-    if (me.perms) return me.perms[id] || '';
+    if (me.perms) return (id === 'otforecast' && !('otforecast' in me.perms) ? me.perms.overtime : me.perms[id]) || '';   // 舊的登入資料沒有超勤剩餘時數：跟停補休登記一樣
     const r = x => me.roles.includes(x);
     if (id === 'leave') return r('假表承辦') ? '改' : '';
     if (id === 'tables') return r('車輛承辦') || r('救護訓練承辦') ? '改' : '';
-    return r('排班') && ['day', 'month', 'shiftdefs', 'items', 'colors', 'drill', 'water', 'overtime'].includes(id) ? '改' : '看';
+    return r('排班') && ['day', 'month', 'shiftdefs', 'items', 'colors', 'drill', 'water', 'overtime', 'otforecast'].includes(id) ? '改' : '看';
   };
   const canSee = id => !!permOf(id);
   const canEdit = id => permOf(id) === '改';
@@ -67,7 +67,7 @@
     { id: 'drill', name: '駕訓登記', perm: true },
     { id: 'water', name: '水源登記', perm: true },
     { id: 'overtime', name: '停補休登記', perm: true },
-    { id: 'otforecast', name: '超勤剩餘時數', show: () => canSee('overtime') },
+    { id: 'otforecast', name: '超勤剩餘時數', perm: true },
     { id: 'leave', name: '匯入假表', perm: true },
     { id: 'tables', name: '車輛／救護訓練', perm: true },
     { id: 'accounts', name: '帳號管理', show: isAdmin },
@@ -802,8 +802,8 @@
     main.innerHTML = `<h1>超勤剩餘時數</h1>
       <div class="muted">預估每個人到月底還剩多少超勤時數。存檔區已經排好的日子用<b>停補休登記</b>；之後的日子讀<b>行事曆</b>：
         休假的人被行事曆指定去做勤務算停休（負數），行事曆上的休息超過每天的休息時數算補休（正數；「長」這種休息班自己班的時段不算），跟排班區存檔時的算法一樣。
-        行事曆改了要按「更新」才會重算。</div>
-      <div class="card"><input type="month" id="mon"> <button id="upd">更新</button> <span id="msg" class="muted" style="margin-left:8px"></span></div>
+        行事曆改了要按「更新」才會重算（要有這頁「改」的權限）。</div>
+      <div class="card"><input type="month" id="mon"> ${canEdit('otforecast') ? '<button id="upd">更新</button>' : ''} <span id="msg" class="muted" style="margin-left:8px"></span></div>
       <div class="card" id="out"></div>`;
     const $ = s => main.querySelector(s);
     $('#mon').value = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 7);
@@ -859,7 +859,7 @@
       return call('getOtForecast', y, m).then(r => { show(r); $('#msg').textContent = ''; }).catch(e => { $('#msg').textContent = '錯誤：' + e.message; });
     };
     $('#mon').onchange = load;
-    $('#upd').onclick = () => {
+    if ($('#upd')) $('#upd').onclick = () => {
       const [y, m] = ym($('#mon').value);
       $('#upd').disabled = true;
       $('#msg').textContent = '讀行事曆中，一天一天算，大約要半分鐘…';
